@@ -16998,6 +16998,12 @@ async function saveEditEvent() {
         statusEl.textContent = 'Uploading...';
 
         try {
+          // R2 when the API says so (window.LPCUpload, cloudinary-upload.js);
+          // null means Cloudinary, which runs exactly as it always has.
+          var secureUrl = window.LPCUpload
+            ? await window.LPCUpload.tryR2Upload(file, { folder: 'tones', kind: 'audio' })
+            : null;
+          if (!secureUrl) {
           // Get signature (include folder so it's part of the signed string)
           var sigRes = await fetch(window.API_URL + '/api/v1/generate-signature', {
             method: 'POST',
@@ -17024,7 +17030,8 @@ async function saveEditEvent() {
 
           if (cloudData.error) throw new Error(cloudData.error.message || 'Upload failed');
 
-          var secureUrl = cloudData.secure_url;
+          secureUrl = cloudData.secure_url;
+          }
           var toneName = file.name.replace(/\.[^.]+$/, ''); // Strip extension for default name
 
           // Save to backend

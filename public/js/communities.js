@@ -102,7 +102,10 @@ function usePageSize() {
 // re-compression of an already-compressed JPEG is visible, and the contract
 // there is "what you previewed is what gets served". A thumbnail has no such
 // problem, so these get the full f_auto,q_auto treatment.
-const CLOUDINARY_HOST = "res.cloudinary.com";
+// Anchored to the host: only Cloudinary understands these transforms. An R2
+// URL (images.linespolice-cad.com) or anything else is served as stored, and
+// the cards crop it with object-fit: cover instead.
+const CLOUDINARY_URL_RE = /^https?:\/\/res\.cloudinary\.com\//i;
 const CLOUDINARY_UPLOAD = "/image/upload/";
 
 // Leading components of a transform already present in the URL. Matching these
@@ -115,7 +118,7 @@ const CLOUDINARY_TRANSFORM_RE =
 // Anything that is not a Cloudinary asset -- the local default banner, or a
 // link someone pasted -- is handed back untouched.
 function cloudinaryThumb(url, width, aspect) {
-  if (typeof url !== "string" || !url.includes(CLOUDINARY_HOST)) return url;
+  if (typeof url !== "string" || !CLOUDINARY_URL_RE.test(url)) return url;
   const at = url.indexOf(CLOUDINARY_UPLOAD);
   if (at === -1) return url;
 
@@ -132,7 +135,7 @@ function cloudinaryThumb(url, width, aspect) {
 // URL, or one that already carries its own transform -- so the attribute is
 // omitted rather than listing the same URL four times.
 function cloudinarySrcSet(url, widths, aspect) {
-  if (typeof url !== "string" || !url.includes(CLOUDINARY_HOST)) return undefined;
+  if (typeof url !== "string" || !CLOUDINARY_URL_RE.test(url)) return undefined;
   if (url.indexOf(CLOUDINARY_UPLOAD) === -1) return undefined;
   if (cloudinaryThumb(url, widths[0], aspect) === url) return undefined;
   return widths.map((w) => `${cloudinaryThumb(url, w, aspect)} ${w}w`).join(", ");
