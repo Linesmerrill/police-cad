@@ -650,6 +650,21 @@ document.addEventListener('DOMContentLoaded', function() {
   }
 
   // Handle profile image upload
+  // This panel is included on dashboards (police, dispatch, EMS, community,
+  // departments, communities-owned) that never loaded the upload helper or
+  // its Cloudinary settings, so every profile-picture upload from them failed
+  // with "uploadToCloudinary is not a function". Load both when missing.
+  window.CLOUDINARY_CLOUD_NAME = window.CLOUDINARY_CLOUD_NAME || '<%= process.env.CLOUDINARY_CLOUD_NAME || "" %>';
+  window.CLOUDINARY_API_KEY = window.CLOUDINARY_API_KEY || '<%= process.env.CLOUDINARY_API_KEY || "" %>';
+  window.CLOUDINARY_UPLOAD_PRESET = window.CLOUDINARY_UPLOAD_PRESET || '<%= process.env.CLOUDINARY_UPLOAD_PRESET || "" %>';
+  if (!window.LPCUpload) {
+    (function () {
+      var s = document.createElement('script');
+      s.src = '/static/js/cloudinary-upload.js?v=<%= typeof buildVersion !== "undefined" ? buildVersion : "dev" %>';
+      document.head.appendChild(s);
+    })();
+  }
+
   async function handleProfileImageUpload(event) {
     const file = event.target.files[0];
     if (!file) return;
@@ -670,10 +685,11 @@ document.addEventListener('DOMContentLoaded', function() {
     document.getElementById('uploadProgress').style.display = 'block';
     document.getElementById('progressBar').style.width = '0%';
 
+    let progressInterval = null;
     try {
       // Simulate progress
       let progress = 0;
-      const progressInterval = setInterval(() => {
+      progressInterval = setInterval(() => {
         progress += Math.random() * 30;
         if (progress > 90) progress = 90;
         document.getElementById('progressBar').style.width = progress + '%';
@@ -698,6 +714,7 @@ document.addEventListener('DOMContentLoaded', function() {
       }, 1000);
 
     } catch (error) {
+      clearInterval(progressInterval);
       console.error('Upload error:', error);
       alert('Failed to upload image. Please try again.');
       document.getElementById('uploadProgress').style.display = 'none';

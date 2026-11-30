@@ -343,6 +343,11 @@
     if (result.error) {
       throw new Error(result.error.message || 'Upload failed');
     }
+    // Never hand back undefined as if it were a URL: callers store whatever
+    // this returns.
+    if (!cloudinaryResponse.ok || !result.secure_url) {
+      throw new Error('Upload failed (' + cloudinaryResponse.status + ')');
+    }
     return result.secure_url;
   }
 
