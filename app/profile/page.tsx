@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
+import { tryR2Upload } from '@/lib/storageUpload';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import { UserIcon, EnvelopeIcon, CalendarIcon, CurrencyDollarIcon, LockClosedIcon, SpeakerWaveIcon, BellIcon, TrashIcon, EyeIcon, EyeSlashIcon, IdentificationIcon, CameraIcon } from '@heroicons/react/24/solid';
@@ -568,40 +569,44 @@ export default function Profile() {
 
     setUploadingPicture(true);
     try {
-      // Step 1: Get signature from server
-      const signatureResponse = await fetch('/api/v1/generate-signature', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({}),
-        credentials: 'include'
-      });
+      // R2 when the API says so; otherwise the Cloudinary upload below, unchanged.
+      let imageUrl: string = (await tryR2Upload(file, 'profile-pictures')) ?? '';
+      if (!imageUrl) {
+        // Step 1: Get signature from server
+        const signatureResponse = await fetch('/api/v1/generate-signature', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({}),
+          credentials: 'include'
+        });
 
-      if (!signatureResponse.ok) {
-        throw new Error('Failed to get upload signature');
+        if (!signatureResponse.ok) {
+          throw new Error('Failed to get upload signature');
+        }
+
+        const { timestamp, signature } = await signatureResponse.json();
+
+        // Step 2: Upload to Cloudinary
+        const formData = new FormData();
+        formData.append('file', file);
+        formData.append('api_key', cloudinaryConfig.apiKey);
+        formData.append('timestamp', timestamp);
+        formData.append('signature', signature);
+        formData.append('upload_preset', cloudinaryConfig.uploadPreset);
+
+        const cloudinaryResponse = await fetch(
+          `https://api.cloudinary.com/v1_1/${cloudinaryConfig.cloudName}/image/upload`,
+          { method: 'POST', body: formData }
+        );
+
+        const result = await cloudinaryResponse.json();
+
+        if (result.error) {
+          throw new Error(result.error.message || 'Upload failed');
+        }
+
+        imageUrl = result.secure_url;
       }
-
-      const { timestamp, signature } = await signatureResponse.json();
-
-      // Step 2: Upload to Cloudinary
-      const formData = new FormData();
-      formData.append('file', file);
-      formData.append('api_key', cloudinaryConfig.apiKey);
-      formData.append('timestamp', timestamp);
-      formData.append('signature', signature);
-      formData.append('upload_preset', cloudinaryConfig.uploadPreset);
-
-      const cloudinaryResponse = await fetch(
-        `https://api.cloudinary.com/v1_1/${cloudinaryConfig.cloudName}/image/upload`,
-        { method: 'POST', body: formData }
-      );
-
-      const result = await cloudinaryResponse.json();
-
-      if (result.error) {
-        throw new Error(result.error.message || 'Upload failed');
-      }
-
-      const imageUrl = result.secure_url;
 
       // Step 3: Save to user profile
       const params = new URLSearchParams();

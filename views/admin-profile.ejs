@@ -1098,7 +1098,9 @@
         // Upload to Cloudinary
         try {
           showAlert('Uploading image...', 'success');
-          const imageUrl = await window.uploadToCloudinary(file, API_BASE);
+          // The second argument is the storage folder. This used to pass API_BASE
+          // here, which is how Cloudinary ended up with a folder named "https:".
+          const imageUrl = await window.uploadToCloudinary(file, 'profile-pictures');
           $('#profilePicture').val(imageUrl);
           showAlert('Image uploaded successfully!', 'success');
         } catch (error) {

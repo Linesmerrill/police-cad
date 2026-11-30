@@ -6669,6 +6669,47 @@ module.exports = function (app, passport, server, nextApp, handle) {
     }
   });
 
+  // Where uploads go right now (Cloudinary or R2), for the Next pages, which
+  // call same-origin routes. The EJS pages ask the API directly. Never cached:
+  // a flip on the API must reach an open page.
+  app.get("/api/v1/storage/config", async function (req, res) {
+    res.set("Cache-Control", "no-store");
+    try {
+      const response = await axios.get(`${policeCadApiUrl}/api/v1/storage/config`, Object.assign({}, config, { timeout: 5000 }));
+      res.json(response.data);
+    } catch (error) {
+      // The client treats anything but an explicit "r2" as Cloudinary, so a
+      // failure here only ever means "keep doing what you did before".
+      console.error("Error fetching storage config:", error.message);
+      res.json({ provider: "cloudinary" });
+    }
+  });
+
+  // Signs one direct upload to R2 for a signed-in user. Only the three fields
+  // the API reads are forwarded.
+  app.post("/api/v1/storage/upload-url", async function (req, res) {
+    res.set("Cache-Control", "no-store");
+    if (!req.isAuthenticated || !req.isAuthenticated()) {
+      return res.status(401).json({ error: "Not signed in" });
+    }
+    const body = req.body || {};
+    try {
+      const response = await axios.post(
+        `${policeCadApiUrl}/api/v1/storage/upload-url`,
+        { folder: body.folder, contentType: body.contentType, size: body.size },
+        Object.assign({}, config, { timeout: 10000 })
+      );
+      res.json(response.data);
+    } catch (error) {
+      console.error("Error signing upload:", error.message, error.response?.data);
+      if (error.response) {
+        res.status(error.response.status).json(error.response.data || { error: "Upload signing failed" });
+      } else {
+        res.status(502).json({ error: "Upload signing failed" });
+      }
+    }
+  });
+
   // Update user online status (proxy to Go backend)
   // PUT for normal requests, POST for sendBeacon (which only supports POST)
   async function handleOnlineStatus(req, res) {

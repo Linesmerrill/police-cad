@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef, useCallback } from 'react';
+import { tryR2Upload } from '@/lib/storageUpload';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import Link from 'next/link';
@@ -228,6 +229,10 @@ function UpvoteButton({ count, voted, onClick, disabled }: {
 
 // ── Image Upload Helper ───────────────────────────────────────────
 async function uploadImageToCloudinary(file: File): Promise<string> {
+  // R2 when the API says so; otherwise the Cloudinary upload below, unchanged.
+  const r2Url = await tryR2Upload(file, 'feature-requests');
+  if (r2Url) return r2Url;
+
   // 1. Get signature
   const sigRes = await fetch('/api/v1/generate-signature', {
     method: 'POST',

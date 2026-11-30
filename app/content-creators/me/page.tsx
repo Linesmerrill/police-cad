@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
+import { tryR2Upload } from '@/lib/storageUpload';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
@@ -864,6 +865,13 @@ export default function CreatorStatusPage() {
     setEditError(null);
 
     try {
+      // R2 when the API says so; otherwise the Cloudinary upload below, unchanged.
+      const r2Url = await tryR2Upload(file, 'content-creators');
+      if (r2Url) {
+        setEditProfileImage(r2Url);
+        return;
+      }
+
       // Get Cloudinary config from server
       const configResponse = await fetch('/api/v1/cloudinary-config');
       const { cloudName, apiKey, uploadPreset } = await configResponse.json();

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef, useCallback } from 'react';
+import { tryR2Upload } from '@/lib/storageUpload';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import Link from 'next/link';
@@ -82,6 +83,10 @@ interface SimilarRequest {
 
 // ── Image Upload Helper ───────────────────────────────────────────
 async function uploadImageToCloudinary(file: File): Promise<string> {
+  // R2 when the API says so; otherwise the Cloudinary upload below, unchanged.
+  const r2Url = await tryR2Upload(file, 'feature-requests');
+  if (r2Url) return r2Url;
+
   const sigRes = await fetch('/api/v1/generate-signature', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
