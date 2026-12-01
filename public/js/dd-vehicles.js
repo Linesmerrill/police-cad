@@ -543,6 +543,8 @@
     });
     $('#dd-veh-d-photo-input').on('change', function (e) {
       var file = e.target.files && e.target.files[0];
+      // Let the same file be picked again after a failed upload.
+      e.target.value = '';
       if (!file) return;
       if (!window.uploadToCloudinary) {
         window.ddToast('Photo upload not configured', 'error');
@@ -771,6 +773,8 @@
     });
     $('#dd-veh-n-photo-input').on('change', function (e) {
       var file = e.target.files && e.target.files[0];
+      // Let the same file be picked again after a failed upload.
+      e.target.value = '';
       if (!file) return;
       if (!window.uploadToCloudinary) {
         window.ddToast('Photo upload not configured', 'error');

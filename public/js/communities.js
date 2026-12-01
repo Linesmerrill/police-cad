@@ -2141,6 +2141,8 @@ const CreateCommunityModal = ({ isOpen, onClose, setToast, onSuccess }) => {
 
   const handleImageUpload = async (event) => {
     const file = event.target.files[0];
+    // Let the same file be picked again after a failure.
+    event.target.value = '';
     if (file) {
       try {
         setFormData(prev => ({ ...prev, imageLink: 'uploading...' }));
@@ -2154,6 +2156,10 @@ const CreateCommunityModal = ({ isOpen, onClose, setToast, onSuccess }) => {
   };
 
   const handleSubmit = async () => {
+    // The banner is still uploading: its placeholder text would be saved as
+    // the image (26 communities ended up with imageLink "uploading..."). The
+    // button is disabled for this too; this covers a submit by other means.
+    if (formData.imageLink === 'uploading...') return;
     if (!formData.name.trim()) { setError("Name is required"); return; }
     if (!formData.description.trim()) { setError("Description is required"); return; }
 
@@ -2439,7 +2445,7 @@ const CreateCommunityModal = ({ isOpen, onClose, setToast, onSuccess }) => {
             <div className="p-4" style={{ borderTop: '1px solid rgba(59, 130, 246, 0.2)' }}>
               <Button
                 onClick={handleSubmit}
-                disabled={isLoading || !canCreate}
+                disabled={isLoading || !canCreate || formData.imageLink === 'uploading...'}
                 className="w-full"
                 size="lg"
               >

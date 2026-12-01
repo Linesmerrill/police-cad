@@ -279,3 +279,52 @@ test.describe('Image storage: the real API', { tag: '@auth' }, () => {
     expect(result.signStatus).toBe(409);
   });
 });
+
+test.describe('Upload path fixes', { tag: '@auth' }, () => {
+  test('the account panel on a legacy dashboard has the upload helper it calls', async ({ page }) => {
+    // account-management.ejs is included by dashboards that never loaded
+    // cloudinary-upload.js, so its profile-picture upload always failed with
+    // "uploadToCloudinary is not a function".
+    await page.goto('/police-dashboard');
+    await expect(page).not.toHaveURL(/\/login/);
+    await page.waitForFunction(
+      () => {
+        const w = window as unknown as { uploadToCloudinary?: unknown; LPCUpload?: unknown };
+        return typeof w.uploadToCloudinary === 'function' && Boolean(w.LPCUpload);
+      },
+      undefined,
+      { timeout: 10_000 },
+    );
+  });
+
+  test('a map over 25 megapixels is brought down to fit, keeping its shape', async ({ page }) => {
+    await page.goto(`${communityDetailsUrl()}/map`);
+    await expect(page).not.toHaveURL(/\/login/);
+    const out = await page.evaluate(async () => {
+      const w = 6000;
+      const h = 6000;
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d')!;
+      ctx.fillStyle = '#2a6';
+      ctx.fillRect(0, 0, w, h);
+      const blob: Blob = await new Promise((r) => canvas.toBlob((b) => r(b!), 'image/png'));
+      const IC = (window as unknown as {
+        ImageCompress: {
+          QUALITY_PRESETS: Record<string, { quality: number; maxDimension: number; maxBytes: number }>;
+          compressImage(f: File, o: object): Promise<{ width: number; height: number }>;
+        };
+      }).ImageCompress;
+      const p = IC.QUALITY_PRESETS.high;
+      const r = await IC.compressImage(new File([blob], 'm.png', { type: 'image/png' }), {
+        quality: p.quality,
+        maxDimension: p.maxDimension,
+        maxBytes: p.maxBytes,
+      });
+      return { width: r.width, height: r.height };
+    });
+    // 36 MP in; Cloudinary refuses anything over 25 MP on this plan.
+    expect(out).toEqual({ width: 5000, height: 5000 });
+  });
+});

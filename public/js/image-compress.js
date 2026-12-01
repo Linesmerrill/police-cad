@@ -31,6 +31,29 @@
     return Math.max(1, Math.round(bytes / BYTES_PER_SECOND_4G));
   }
 
+  // Cloudinary refuses an image over 25 megapixels on this account's plan
+  // (media_limits.image_max_px). maxDimension alone allows an 8192px square,
+  // which is 67 MP, so the largest maps failed to upload. Every preset is
+  // capped by area too; R2 has no such limit, but its fallback is Cloudinary.
+  var MAX_PIXELS = 25000000;
+
+  /**
+   * The longest side width x height may keep and stay within maxPixels,
+   * aspect ratio preserved. The current longest side when it already fits.
+   */
+  function maxLongestForPixels(width, height, maxPixels) {
+    maxPixels = maxPixels || MAX_PIXELS;
+    var longest = Math.max(width, height);
+    var shortest = Math.min(width, height);
+    if (!(width > 0) || !(height > 0) || width * height <= maxPixels) return longest;
+    var target = Math.floor(longest * Math.sqrt(maxPixels / (width * height)));
+    // drawToCanvas rounds the short side; step down until the area fits.
+    while (target > 1 && target * Math.round((shortest * target) / longest) > maxPixels) {
+      target -= 1;
+    }
+    return target;
+  }
+
   var DEFAULTS = {
     quality:     QUALITY_PRESETS.medium.quality,
     maxDimension: QUALITY_PRESETS.medium.maxDimension,
@@ -96,7 +119,8 @@
     var sourceLongest = Math.max(img.naturalWidth, img.naturalHeight);
     // Cap the working maxDim by the source so an Infinity/oversized request
     // can still be downscaled in the auto-shrink loop.
-    var maxDim = Math.min(opts.maxDimension, sourceLongest);
+    var pixelCapLongest = maxLongestForPixels(img.naturalWidth, img.naturalHeight);
+    var maxDim = Math.min(opts.maxDimension, sourceLongest, pixelCapLongest);
     var quality = opts.quality;
     var blob;
     var canvas;
@@ -126,7 +150,8 @@
     var sourceFitsAsIs =
       file.size > 0 &&
       file.size <= opts.maxBytes &&
-      sourceLongest <= opts.maxDimension;
+      sourceLongest <= opts.maxDimension &&
+      sourceLongest <= pixelCapLongest;
     if (sourceFitsAsIs && blob.size > file.size) {
       return {
         blob: file,
@@ -178,5 +203,7 @@
     formatBytes: formatBytes,
     estimateLoadSeconds: estimateLoadSeconds,
     withCloudinaryDelivery: withCloudinaryDelivery,
+    maxLongestForPixels: maxLongestForPixels,
+    MAX_PIXELS: MAX_PIXELS,
   };
 })(window);

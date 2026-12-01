@@ -1137,6 +1137,8 @@
     });
     $('#dd-civ-edit-photo-input').off('change').on('change', function (e) {
       var file = e.target.files && e.target.files[0];
+      // Let the same file be picked again after a failed upload.
+      e.target.value = '';
       if (!file) return;
       if (!window.uploadToCloudinary) {
         toast('Photo upload not configured', 'error');
@@ -3050,6 +3052,8 @@
     });
     $newOverlay.on('change', '#dd-civ-new-photo-input', function (e) {
       var file = e.target.files && e.target.files[0];
+      // Let the same file be picked again after a failed upload.
+      e.target.value = '';
       if (!file) return;
       if (!window.uploadToCloudinary) {
         toast('Photo upload not configured', 'error');

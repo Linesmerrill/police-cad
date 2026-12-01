@@ -406,3 +406,139 @@ describe("storage upload helper", function () {
     });
   });
 });
+
+// ---------------------------------------------------------------------------
+// Upload-path fixes (feature/r2-upload-fixes)
+// ---------------------------------------------------------------------------
+var vm = require("vm");
+
+describe("upload path fixes", function () {
+  function src(rel) {
+    return fs.readFileSync(path.join(__dirname, "..", rel), "utf8");
+  }
+
+  describe("map compressor 25 MP cap (image-compress.js)", function () {
+    var IC;
+    before(function () {
+      var sandbox = { window: {}, document: {}, URL: {}, Image: function () {} };
+      vm.createContext(sandbox);
+      vm.runInContext(src("public/js/image-compress.js"), sandbox);
+      IC = sandbox.window.ImageCompress;
+    });
+
+    it("matches the Cloudinary plan's image_max_px", function () {
+      assert.equal(IC.MAX_PIXELS, 25000000);
+    });
+
+    it("leaves maps that fit alone", function () {
+      assert.equal(IC.maxLongestForPixels(5000, 5000), 5000);
+      assert.equal(IC.maxLongestForPixels(8192, 3000), 8192);
+    });
+
+    it("brings larger maps down to fit, keeping the aspect ratio", function () {
+      [[8192, 8192], [8192, 4608], [4608, 8192], [12000, 9000]].forEach(function (wh) {
+        var w = wh[0], h = wh[1];
+        var longest = IC.maxLongestForPixels(w, h);
+        var r = longest / Math.max(w, h);
+        var area = Math.round(w * r) * Math.round(h * r);
+        assert.ok(area <= 25000000, w + "x" + h + " -> " + area);
+        assert.ok(area > 25000000 * 0.995, w + "x" + h + " keeps as much as fits");
+      });
+    });
+
+    it("is applied to the working size and to the pass-through", function () {
+      var s = src("public/js/image-compress.js");
+      assert.ok(s.indexOf("var maxDim = Math.min(opts.maxDimension, sourceLongest, pixelCapLongest);") !== -1);
+      assert.ok(s.indexOf("sourceLongest <= pixelCapLongest;") !== -1);
+    });
+  });
+
+  describe("a Cloudinary response without a URL is a failure", function () {
+    var saved = {};
+    var KEYS = ["fetch", "API_URL", "CLOUDINARY_CLOUD_NAME"];
+    beforeEach(function () {
+      KEYS.forEach(function (k) { saved[k] = globalThis[k]; });
+      globalThis.API_URL = "http://api.test";
+      globalThis.CLOUDINARY_CLOUD_NAME = "dqtwwvm7p";
+      LPCUpload.resetConfigCache();
+    });
+    afterEach(function () {
+      KEYS.forEach(function (k) { globalThis[k] = saved[k]; });
+    });
+
+    [
+      ["200 with no secure_url", json(200, {})],
+      ["a non-2xx with no error object", json(502, { secure_url: "https://res.cloudinary.com/x.jpg" })],
+    ].forEach(function (c) {
+      it("rejects on " + c[0] + " instead of returning undefined", async function () {
+        globalThis.fetch = fakeFetch([
+          on("GET", "/api/v1/storage/config", json(200, { provider: "cloudinary" })),
+          on("POST", "/api/v1/generate-signature", json(200, { timestamp: "1", signature: "s", upload_preset: "ml_default" })),
+          on("POST", "api.cloudinary.com", c[1]),
+        ]);
+        var origError = console.error;
+        console.error = function () {};
+        try {
+          await assert.rejects(LPCUpload.uploadImage(blob("image/jpeg", 10), "civilians"), /Upload failed/);
+        } finally {
+          console.error = origError;
+        }
+      });
+    });
+  });
+
+  describe("community create waits for its banner (communities.js)", function () {
+    var s;
+    before(function () { s = src("public/js/communities.js"); });
+
+    it("will not submit while the banner placeholder is set", function () {
+      var at = s.indexOf("const handleSubmit = async () => {");
+      var guard = s.indexOf("if (formData.imageLink === 'uploading...') return;", at);
+      assert.ok(at > 0 && guard > at && guard - at < 400, "guard is the first thing handleSubmit does");
+    });
+
+    it("disables the Create button while it uploads", function () {
+      assert.ok(s.indexOf("disabled={isLoading || !canCreate || formData.imageLink === 'uploading...'}") !== -1);
+    });
+  });
+
+  describe("photo inputs can retry the same file", function () {
+    it("dd-vehicles, dd-firearms and dd-civilians clear the input on every pick", function () {
+      ["public/js/dd-vehicles.js", "public/js/dd-firearms.js", "public/js/dd-civilians.js"].forEach(function (rel) {
+        var s = src(rel);
+        var picks = s.match(/var file = e\.target\.files && e\.target\.files\[0\];/g) || [];
+        var resets = s.match(/var file = e\.target\.files && e\.target\.files\[0\];\s*\/\/[^\n]*\n\s*e\.target\.value = '';/g) || [];
+        assert.ok(picks.length >= 2, rel);
+        assert.equal(resets.length, picks.length, rel);
+      });
+    });
+  });
+
+  describe("account panel loads the helper it calls (account-management.ejs)", function () {
+    var s;
+    before(function () { s = src("views/account-management.ejs"); });
+
+    it("sets the Cloudinary settings when the page did not", function () {
+      ["CLOUDINARY_CLOUD_NAME", "CLOUDINARY_API_KEY", "CLOUDINARY_UPLOAD_PRESET"].forEach(function (k) {
+        assert.ok(s.indexOf("window." + k + " = window." + k + " || '<%= process.env." + k + " || \"\" %>';") !== -1, k);
+      });
+    });
+
+    it("loads cloudinary-upload.js when it is not already on the page", function () {
+      assert.ok(/if \(!window\.LPCUpload\) \{[\s\S]{0,200}\/static\/js\/cloudinary-upload\.js/.test(s));
+    });
+
+    it("stops the progress timer when the upload fails", function () {
+      assert.ok(/catch \(error\) \{\s*clearInterval\(progressInterval\);\s*console\.error\('Upload error:'/.test(s));
+    });
+
+    it("is included by dashboards that do not load the helper themselves", function () {
+      // The reason the panel has to load it: if one of these ever starts
+      // loading it directly this still holds, the guard just skips.
+      var hosts = ["police-dashboard", "dispatch-dashboard", "ems-dashboard", "community-dashboard", "departments", "communities-owned"];
+      hosts.forEach(function (v) {
+        assert.ok(src("views/" + v + ".ejs").indexOf("include account-management") !== -1, v);
+      });
+    });
+  });
+});
