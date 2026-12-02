@@ -746,6 +746,17 @@ export async function deleteArrestReportsByArresteeId(civilianId: string): Promi
   });
 }
 
+/** Every arrest report filed against an arrestee, oldest first. */
+export async function getArrestReportsByArresteeId(civilianId: string) {
+  return withDb(async (db) =>
+    db
+      .collection('arrestreports')
+      .find({ 'arrestReport.arrestee.id': civilianId })
+      .sort({ _id: 1 })
+      .toArray()
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Civilian record deletion setting
 // ---------------------------------------------------------------------------
