@@ -33,6 +33,18 @@
   }
   function toast(msg, type) { if (window.ddToast) window.ddToast(msg, type); }
 
+  /*
+   * The officer's active call sign: the department one the dashboard resolved
+   * (window._resolvedDeptCallSign, which already falls back to the profile
+   * value), else the account call sign. ddConfig.dbUser is the full user
+   * document, so the profile fields sit under .user, as on mobile.
+   */
+  function activeCallSign() {
+    if (window._resolvedDeptCallSign) return String(window._resolvedDeptCallSign);
+    var dbUser = cfg().dbUser || {};
+    return (dbUser.user && dbUser.user.callSign) || '';
+  }
+
   function todayStr() {
     var d = new Date();
     return d.getFullYear() + '-' +
@@ -1188,7 +1200,6 @@
       for (var i = 0; i < sel.length; i++) chargeNames.push(sel[i].name);
 
       var c = cfg();
-      var dbUser = c.dbUser || {};
 
       var payload = {
         arrestReport: {
@@ -1211,7 +1222,7 @@
           },
           officer: {
             name: c.userName || '',
-            badgeNumber: dbUser.callSign || ''
+            badgeNumber: activeCallSign()
           },
           charges: chargeNames.join(', '),
           chargesList: sel.map(function (s) {
@@ -1368,5 +1379,6 @@
   window.cdParseJailTime = parseJailTime;
   window.cdFormatDuration = formatDuration;
   window.cdTotalJailTime = totalJailTime;
+  window.cdActiveCallSign = activeCallSign;
 
 })();
