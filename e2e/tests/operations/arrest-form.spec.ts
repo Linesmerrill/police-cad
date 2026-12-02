@@ -155,7 +155,7 @@ test.describe('Arrest from Person Search (command dashboard)', { tag: '@auth' },
 
     const row = page.locator(`.cd-ps-item[data-id="${civId}"]`);
     await row.locator('.cd-ps-item-summary').click({ timeout: 10_000 });
-    await row.getByRole('button', { name: 'Arrest', exact: true }).click();
+    await row.locator('.cd-ps-action-btn', { hasText: /^\W*Arrest$/ }).click();
 
     const panel = page.locator('#cd-af-panel');
     await expect(panel).toHaveClass(/cd-af-open/);
