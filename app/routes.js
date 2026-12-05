@@ -5,6 +5,7 @@ const { hashResetToken, resetTokenFilters } = require("./reset-token");
 const adminPasswordHelp = require("./admin-password-help");
 const contentReport = require("./content-report");
 const { markAllNotificationsRead } = require("./notifications-read-all");
+const notificationsProxy = require("./notifications-proxy");
 var rateLimit = require("express-rate-limit");
 var User = require("../app/models/user");
 var socialAuth = require("../app/social-auth");
@@ -5927,6 +5928,10 @@ module.exports = function (app, passport, server, nextApp, handle) {
       return res.status(401).json({ error: "Unauthorized", message: "Please log in to continue" });
     }
   }
+
+  // List, read, delete and send notifications for the session user (proxy
+  // to Go backend). See app/notifications-proxy.js.
+  notificationsProxy.register(app, { http: axios, apiUrl: policeCadApiUrl, auth: apiAuthCheck });
 
   // Mark every notification read (proxy to Go backend).
   //

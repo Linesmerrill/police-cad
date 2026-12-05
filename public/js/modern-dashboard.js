@@ -4198,7 +4198,8 @@ function updateNotificationCount(unseenCount) {
 function fetchNotificationCount() {
     const userId = dbUser._id;
     $.ajax({
-        url: `${API_URL}/api/v2/users/${userId}/notifications?limit=1&page=0`,
+        // Same-origin: this server adds who is asking (see app/notifications-proxy.js).
+        url: `/api/v1/user/notifications?limit=1&page=1`,
         method: "GET",
         success: function (data) {
             updateNotificationCount(data.unseenCount || 0);

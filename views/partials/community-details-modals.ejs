@@ -1562,7 +1562,8 @@
 
           // Send notification to each admin/manager
           for (const recipientId of adminUserIds) {
-            await fetch(`${apiUrl}/api/v1/users/notifications`, {
+            // Same-origin: this server sends it as the logged-in user.
+            await fetch(`/api/v1/users/notifications`, {
               method: 'POST',
               headers: {
                 'Content-Type': 'application/json',
@@ -1696,7 +1697,8 @@
 
           // Send notification to each user
           for (const recipientId of userIds) {
-            await fetch(`${apiUrl}/api/v1/users/notifications`, {
+            // Same-origin: this server sends it as the logged-in user.
+            await fetch(`/api/v1/users/notifications`, {
               method: "POST",
               headers: {
                 "Content-Type": "application/json",

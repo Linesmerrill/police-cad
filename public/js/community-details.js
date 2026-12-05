@@ -530,7 +530,8 @@ async function sendJoinRequestNotification(communityId, user) {
 
     // Send notification to each user
     for (const recipientId of userIds) {
-      await fetch(`${apiUrl}/api/v1/users/notifications`, {
+      // Same-origin: this server sends it as the logged-in user.
+      await fetch(`/api/v1/users/notifications`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -608,7 +609,8 @@ async function sendJoinDepartmentRequestNotification(communityId, departmentId, 
 
     // Send notification to each user
     for (const recipientId of userIds) {
-      await fetch(`${apiUrl}/api/v1/users/notifications`, {
+      // Same-origin: this server sends it as the logged-in user.
+      await fetch(`/api/v1/users/notifications`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",

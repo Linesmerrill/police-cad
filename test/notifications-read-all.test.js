@@ -78,13 +78,13 @@ describe("notifications-read-all", function () {
       assert.strictEqual(updated, unread.length);
       var gets = http.calls.filter(function (c) { return c[0] === "GET"; });
       assert.deepStrictEqual(gets.map(function (c) { return c[1]; }), [
-        API + "/api/v2/users/" + USER + "/notifications?limit=100&page=1",
-        API + "/api/v2/users/" + USER + "/notifications?limit=100&page=2",
+        API + "/api/v2/users/" + USER + "/notifications?limit=100&page=1&userId=" + USER,
+        API + "/api/v2/users/" + USER + "/notifications?limit=100&page=2&userId=" + USER,
       ]);
-      var reads = http.calls.filter(function (c) { return c[0] === "PUT" && /\/read$/.test(c[1]); });
+      var reads = http.calls.filter(function (c) { return c[0] === "PUT" && /\/read\?userId=/.test(c[1]); });
       assert.deepStrictEqual(
         reads.map(function (c) { return c[1]; }),
-        unread.map(function (n) { return API + "/api/v1/user/" + USER + "/notifications/" + n.notificationId + "/read"; })
+        unread.map(function (n) { return API + "/api/v1/user/" + USER + "/notifications/" + n.notificationId + "/read?userId=" + USER; })
       );
     });
   });
