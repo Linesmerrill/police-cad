@@ -4,6 +4,7 @@ const { selectDepartmentCommunity } = require("./select-department-community");
 const { hashResetToken, resetTokenFilters } = require("./reset-token");
 const adminPasswordHelp = require("./admin-password-help");
 const contentReport = require("./content-report");
+const { markAllNotificationsRead } = require("./notifications-read-all");
 var rateLimit = require("express-rate-limit");
 var User = require("../app/models/user");
 var socialAuth = require("../app/social-auth");
@@ -3301,14 +3302,7 @@ module.exports = function (app, passport, server, nextApp, handle) {
     }
   });
 
-  // Profile route is now handled by Next.js at app/profile/page.tsx
-  // app.get("/profile", authCheck, function (req, res) {
-  //   return res.render("profile", {
-  //     user: req.user,
-  //     referer: encodeURIComponent("/profile"),
-  //     redirect: encodeURIComponent(redirect),
-  //   });
-  // });
+  // /profile is served by Next.js (app/profile/page.tsx).
 
   app.get("/community-dashboard", authCheck, function (req, res) {
     return res.render("community-dashboard", {
@@ -5933,6 +5927,26 @@ module.exports = function (app, passport, server, nextApp, handle) {
       return res.status(401).json({ error: "Unauthorized", message: "Please log in to continue" });
     }
   }
+
+  // Mark every notification read (proxy to Go backend).
+  //
+  // Server-side for the same reason as the balance adjustment below: the API
+  // lets a user clear only their own bell, and it believes this request's
+  // userId only because it carries the shared X-API-Key. The userId comes from
+  // the logged-in session. See app/notifications-read-all.js.
+  app.put("/api/v1/user/notifications/read-all", apiAuthCheck, async function (req, res) {
+    try {
+      const userId = req.user._doc ? req.user._doc._id : req.user._id;
+      const updated = await markAllNotificationsRead(axios, policeCadApiUrl, userId);
+      res.json({ updated });
+    } catch (error) {
+      console.error("[notifications-read-all] failed:", error.message);
+      if (error.response) {
+        return res.status(error.response.status).json(error.response.data || {});
+      }
+      res.status(500).json({ error: "Failed to mark notifications read" });
+    }
+  });
 
   // Admin balance adjustment (proxy to Go backend).
   //

@@ -18,7 +18,9 @@
   var isObjectId = function (s) { return /^[a-fA-F0-9]{24}$/.test(s); };
 
   var PAGE_SIZE = 100;
-  var notifPage = 0;
+  // The v2 list is 1-based and treats page 0 as page 1, so paging from 0 made
+  // "Load More" fetch the first page again. Paging starts at 1.
+  var notifPage = 1;
   var notifTotal = 0;
   var allNotifications = [];
   var notificationLoading = {};
@@ -30,6 +32,9 @@
   var wsBaseDelay = 1000;
   var wsPingInterval = null;
   var stylesInjected = false;
+  // The API's unseenCount covers the whole list, not just the loaded page.
+  var lastUnseenCount = 0;
+  var MARK_ALL_READ_ERROR = "Couldn't mark notifications read. Try again.";
 
   /* ───────────────────────────────────────────
      Style Injection
@@ -233,6 +238,24 @@
       '}',
       '#dd-notif-error { color: var(--dd-red, #ef4444); }',
 
+      '#dd-notif-mark-all-bar {',
+      '  display: none; justify-content: flex-end;',
+      '  padding: 12px 24px 4px;',
+      '}',
+      '#dd-notif-mark-all-bar.dd-notif-mark-all-show { display: flex; }',
+      '#dd-notif-mark-all {',
+      '  display: inline-flex; align-items: center; gap: 6px;',
+      '  padding: 6px 14px;',
+      '  background: rgba(255,255,255,0.04);',
+      '  border: 1px solid rgba(255,255,255,0.06);',
+      '  border-radius: 8px;',
+      '  color: var(--dd-text, #e2e8f0);',
+      '  font-size: 13px; font-weight: 500; font-family: "Outfit", sans-serif;',
+      '  cursor: pointer; transition: all 0.15s;',
+      '}',
+      '#dd-notif-mark-all:hover { background: rgba(255,255,255,0.08); }',
+      '#dd-notif-mark-all:disabled { opacity: 0.6; cursor: default; }',
+
       '#dd-notif-load-more {',
       '  display: none; padding: 16px 24px; text-align: center;',
       '}',
@@ -330,6 +353,11 @@
         '    </button>',
         '  </div>',
         '  <div id="dd-notif-body">',
+        '    <div id="dd-notif-mark-all-bar">',
+        '      <button id="dd-notif-mark-all" type="button">',
+        '        <i class="fas fa-check"></i> Mark all read',
+        '      </button>',
+        '    </div>',
         '    <div id="dd-notif-loading" style="display:none;">',
         '      <i class="fas fa-spinner fa-spin"></i>',
         '      <span>Loading notifications...</span>',
@@ -375,6 +403,7 @@
     $('#dd-notif-backdrop').off('click.ddnotif').on('click.ddnotif', closePanel);
     $('#dd-notif-close-btn').off('click.ddnotif').on('click.ddnotif', closePanel);
     $('#dd-notif-load-more-btn').off('click.ddnotif').on('click.ddnotif', loadMore);
+    $('#dd-notif-mark-all').off('click.ddnotif').on('click.ddnotif', markAllAsRead);
     $('#dd-notif-ctx-read').off('click.ddnotif').on('click.ddnotif', markAsRead);
     $('#dd-notif-ctx-delete').off('click.ddnotif').on('click.ddnotif', deleteNotification);
 
@@ -410,13 +439,13 @@
   function openPanel() {
     ensureDOM();
     panelOpen = true;
-    notifPage = 0;
+    notifPage = 1;
     allNotifications = [];
     $('#dd-notif-list').empty();
     $('#dd-notif-backdrop').addClass('dd-notif-open');
     $('#dd-notif-panel').addClass('dd-notif-open');
     document.body.style.overflow = 'hidden';
-    fetchNotifications(0, false);
+    fetchNotifications(1, false);
   }
 
   function closePanel() {
@@ -432,6 +461,7 @@
      ─────────────────────────────────────────── */
 
   function fetchNotifications(page, append) {
+    page = Math.max(1, Number(page) || 1);
     var c = cfg();
     if (!c.userId || !c.API_URL) return;
 
@@ -666,11 +696,50 @@
           }
         }
         renderNotifications();
-        fetchNotifications(0, false);
+        fetchNotifications(1, false);
       },
       error: function (xhr) {
         console.error('DD Notifications: mark read error', xhr.responseText);
         toast(xhr.responseJSON && xhr.responseJSON.message ? xhr.responseJSON.message : 'Failed to mark as read.', 'error');
+      }
+    });
+  }
+
+  /* ───────────────────────────────────────────
+     Mark All as Read
+     ─────────────────────────────────────────── */
+
+  function updateMarkAllButton() {
+    var anyUnread = lastUnseenCount > 0;
+    for (var i = 0; !anyUnread && i < allNotifications.length; i++) {
+      if (!allNotifications[i].seen) anyUnread = true;
+    }
+    $('#dd-notif-mark-all-bar').toggleClass('dd-notif-mark-all-show', anyUnread);
+  }
+
+  function markAllAsRead() {
+    var $btn = $('#dd-notif-mark-all');
+    if ($btn.prop('disabled')) return;
+    $btn.prop('disabled', true);
+
+    // Same-origin: this server adds the user from the session and the gateway
+    // secret, which the API needs before it will clear anyone's notifications.
+    $.ajax({
+      url: '/api/v1/user/notifications/read-all',
+      method: 'PUT',
+      success: function () {
+        for (var i = 0; i < allNotifications.length; i++) {
+          allNotifications[i].seen = true;
+        }
+        renderNotifications();
+        updateBadge(0);
+      },
+      error: function (xhr) {
+        console.error('DD Notifications: mark all read error', xhr.responseText);
+        toast(MARK_ALL_READ_ERROR, 'error');
+      },
+      complete: function () {
+        $btn.prop('disabled', false);
       }
     });
   }
@@ -700,7 +769,7 @@
       url: c.API_URL + '/api/v1/user/' + c.userId + '/notifications/' + nid,
       method: 'DELETE',
       success: function () {
-        fetchNotifications(0, false);
+        fetchNotifications(1, false);
       },
       error: function (xhr) {
         console.error('DD Notifications: delete error', xhr.responseText);
@@ -799,7 +868,7 @@
       .then(function () {
         delete notificationLoading[nid];
         renderNotifications();
-        fetchNotifications(0, false);
+        fetchNotifications(1, false);
       })
       .catch(function (err) {
         console.error('DD Notifications: action error', err);
@@ -829,6 +898,8 @@
      ─────────────────────────────────────────── */
 
   function updateBadge(count) {
+    lastUnseenCount = count;
+    updateMarkAllButton();
     var display = count > 99 ? '99+' : String(count);
 
     // Update the header badge inside the panel
@@ -854,7 +925,7 @@
     if (!c.userId || !c.API_URL) return;
 
     $.ajax({
-      url: c.API_URL + '/api/v2/users/' + c.userId + '/notifications?limit=1&page=0',
+      url: c.API_URL + '/api/v2/users/' + c.userId + '/notifications?limit=1&page=1',
       method: 'GET',
       success: function (data) {
         updateBadge(data.unseenCount || 0);

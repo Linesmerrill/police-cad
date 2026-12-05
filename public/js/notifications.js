@@ -1,10 +1,15 @@
-let notificationPage = 0;
+// The v2 list is 1-based, and the API treats page 0 as page 1. Paging used to
+// start at 0, so "Load More" asked for page 1 and got the first page again:
+// users had to press it twice to see anything new.
+let notificationPage = 1;
 const notificationsPerPage = 100;
 let allNotifications = [];
 let selectedNotificationId = null;
 // const API_URL = "https://police-cad-app-api-bc6d659b60b3.herokuapp.com";
 
 function fetchNotifications(page, append = false) {
+  // Callers across the classic pages still pass 0 for "the first page".
+  page = Math.max(1, Number(page) || 1);
   const userId = dbUser._id;
   $("#notification-loading").show();
   $(
@@ -197,7 +202,76 @@ function renderNotifications() {
   });
 }
 
+// The API's unseenCount covers the whole list, not just the loaded page, so
+// it decides whether "Mark all read" shows.
+let lastUnseenCount = 0;
+
+const MARK_ALL_READ_ERROR = "Couldn't mark notifications read. Try again.";
+
+// The button sits above the list. Every page that loads this script has a
+// #notification-list (views/partials/notificationModal.ejs and the copy in
+// civ-dashboard.ejs), so it is added here once rather than in each markup.
+function ensureMarkAllButton() {
+  if (document.getElementById("notification-mark-all")) return;
+  const list = document.getElementById("notification-list");
+  if (!list) return;
+  const bar = document.createElement("div");
+  bar.id = "notification-mark-all-bar";
+  bar.style.cssText =
+    "display:none; justify-content:flex-end; padding:0.6rem 1.25rem 0 1.25rem; flex-shrink:0;";
+  bar.innerHTML =
+    '<button id="notification-mark-all" type="button" onclick="markAllNotificationsRead()" style="' +
+    "background: rgba(59, 130, 246, 0.1); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.2);" +
+    "border-radius: 8px; padding: 6px 14px; font-size: 13px; font-weight: 500; cursor: pointer;" +
+    '"><i class="fa fa-check" style="margin-right: 6px;"></i>Mark all read</button>';
+  list.parentNode.insertBefore(bar, list);
+}
+
+function updateMarkAllButton() {
+  ensureMarkAllButton();
+  const anyUnread =
+    lastUnseenCount > 0 || allNotifications.some((n) => !n.seen);
+  $("#notification-mark-all-bar").css("display", anyUnread ? "flex" : "none");
+}
+
+function showNotificationError(message) {
+  if (typeof window.ddToast === "function") {
+    window.ddToast(message, "error");
+    return;
+  }
+  $("#notification-error-message").text(message);
+  $("#notification-error").show();
+}
+
+function markAllNotificationsRead() {
+  const $btn = $("#notification-mark-all");
+  if ($btn.prop("disabled")) return;
+  $btn.prop("disabled", true).css("opacity", "0.6");
+
+  // Same-origin: this server adds the user from the session and the gateway
+  // secret, which the API needs before it will clear anyone's notifications.
+  $.ajax({
+    url: "/api/v1/user/notifications/read-all",
+    method: "PUT",
+    success: function () {
+      allNotifications = allNotifications.map((n) => ({ ...n, seen: true }));
+      renderNotifications();
+      updateNotificationCount(0);
+    },
+    error: function (xhr) {
+      console.error("Error marking all notifications read:", xhr.responseText);
+      showNotificationError(MARK_ALL_READ_ERROR);
+    },
+    complete: function () {
+      $btn.prop("disabled", false).css("opacity", "");
+    },
+  });
+}
+
 function updateNotificationCount(unseenCount) {
+  lastUnseenCount = unseenCount;
+  updateMarkAllButton();
+
   // Update both the modal badge and sidebar badge
   const $modalBadge = $("#notificationBadge");
   const $sidebarBadge = $("#notification-count");
@@ -225,7 +299,7 @@ function updateNotificationCount(unseenCount) {
 function fetchNotificationCount() {
   const userId = dbUser._id;
   $.ajax({
-    url: `${API_URL}/api/v2/users/${userId}/notifications?limit=1&page=0`,
+    url: `${API_URL}/api/v2/users/${userId}/notifications?limit=1&page=1`,
     method: "GET",
     success: function (data) {
       updateNotificationCount(data.unseenCount || 0);
@@ -319,7 +393,7 @@ function handleNotificationAction(notificationId, action) {
     .then(() => {
       delete notificationLoading[notificationId];
       renderNotifications();
-      fetchNotifications(0); // Refresh to update unseenCount
+      fetchNotifications(1); // Refresh to update unseenCount
     })
     .catch((err) => {
       console.error("Error handling notification action:", err);
@@ -445,7 +519,7 @@ function markNotificationAsRead() {
         n.notificationId === selectedNotificationId ? { ...n, seen: true } : n
       );
       renderNotifications();
-      fetchNotifications(0); // Refresh unseenCount
+      fetchNotifications(1); // Refresh unseenCount
     },
     error: function (xhr) {
       console.error("Error marking notification as read:", xhr.responseText);
@@ -473,7 +547,7 @@ function deleteNotification() {
     url: `${API_URL}/api/v1/user/${userId}/notifications/${selectedNotificationId}`,
     method: "DELETE",
     success: function () {
-      fetchNotifications(0); // Refresh unseenCount
+      fetchNotifications(1); // Refresh unseenCount
     },
     error: function (xhr) {
       console.error("Error deleting notification:", xhr.responseText);
@@ -570,7 +644,7 @@ function showToastNotification(notification) {
     timeAgo: "Just now",
   });
   renderNotifications();
-  fetchNotifications(0); // Update unseenCount
+  fetchNotifications(1); // Update unseenCount
 }
 
 // WebSocket setup for live notifications
