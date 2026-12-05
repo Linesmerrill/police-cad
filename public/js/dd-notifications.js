@@ -469,7 +469,8 @@
     $('#dd-notif-list, #dd-notif-empty, #dd-notif-load-more, #dd-notif-error').hide();
 
     $.ajax({
-      url: c.API_URL + '/api/v2/users/' + c.userId + '/notifications?limit=' + PAGE_SIZE + '&page=' + page,
+      // Same-origin: this server adds who is asking (see app/notifications-proxy.js).
+      url: '/api/v1/user/notifications?limit=' + PAGE_SIZE + '&page=' + page,
       method: 'GET',
       success: function (data) {
         if (!data.notifications || !Array.isArray(data.notifications)) {
@@ -683,7 +684,7 @@
     $('#dd-notif-ctx-menu').hide();
 
     $.ajax({
-      url: c.API_URL + '/api/v1/user/' + c.userId + '/notifications/' + nid + '/read',
+      url: '/api/v1/user/notifications/' + encodeURIComponent(nid) + '/read',
       method: 'PUT',
       contentType: 'application/json',
       data: JSON.stringify({ seen: true }),
@@ -766,7 +767,7 @@
     }
 
     $.ajax({
-      url: c.API_URL + '/api/v1/user/' + c.userId + '/notifications/' + nid,
+      url: '/api/v1/user/notifications/' + encodeURIComponent(nid),
       method: 'DELETE',
       success: function () {
         fetchNotifications(1, false);
@@ -845,7 +846,7 @@
       // built here and sent as free text, which made this endpoint a way to
       // send anyone any message at all.
       requests.push($.ajax({
-        url: c.API_URL + '/api/v1/users/notifications',
+        url: '/api/v1/users/notifications',
         method: 'POST',
         contentType: 'application/json',
         data: JSON.stringify({
@@ -860,7 +861,7 @@
 
     // Delete the notification
     requests.push($.ajax({
-      url: c.API_URL + '/api/v1/user/' + c.userId + '/notifications/' + nid,
+      url: '/api/v1/user/notifications/' + encodeURIComponent(nid),
       method: 'DELETE'
     }));
 
@@ -925,7 +926,7 @@
     if (!c.userId || !c.API_URL) return;
 
     $.ajax({
-      url: c.API_URL + '/api/v2/users/' + c.userId + '/notifications?limit=1&page=1',
+      url: '/api/v1/user/notifications?limit=1&page=1',
       method: 'GET',
       success: function (data) {
         updateBadge(data.unseenCount || 0);

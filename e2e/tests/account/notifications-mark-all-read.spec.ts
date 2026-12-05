@@ -17,8 +17,11 @@ const ERROR_TEXT = "Couldn't mark notifications read. Try again.";
 
 type StubNotification = { notificationId: string; seen: boolean };
 
+/** This server's same-origin list route (app/notifications-proxy.js). */
+const isListRoute = (url: URL) => url.pathname === '/api/v1/user/notifications';
+
 function stubList(page: Page, items: StubNotification[]) {
-  return page.route('**/api/v2/users/*/notifications*', (route: Route) =>
+  return page.route(isListRoute, (route: Route) =>
     route.fulfill({
       contentType: 'application/json',
       body: JSON.stringify({
@@ -192,7 +195,7 @@ test.describe('Notification panels: Load More', { tag: '@auth' }, () => {
   /** Serves TOTAL notifications in pages of `limit`; records the list pages asked for. */
   async function stubPagedList(page: Page) {
     const pages: number[] = [];
-    await page.route('**/api/v2/users/*/notifications*', (route: Route) => {
+    await page.route(isListRoute, (route: Route) => {
       const url = new URL(route.request().url());
       const limit = Number(url.searchParams.get('limit'));
       const requested = Number(url.searchParams.get('page'));
@@ -247,5 +250,49 @@ test.describe('Notification panels: Load More', { tag: '@auth' }, () => {
     await expect(page.locator('#notification-list .notification-item')).toHaveCount(TOTAL);
     expect(pages).toEqual([1, 2]);
     await expect(page.locator('#notification-load-more')).toBeHidden();
+  });
+});
+
+// The notification routes act only for the logged-in user. The browser calls
+// this server, which names the user from the session; the API serves no one
+// it cannot identify.
+test.describe('Notification routes: who is asking', { tag: '@auth' }, () => {
+  const API_URL = process.env.POLICE_CAD_API_URL || 'http://localhost:8081';
+  const TEST_USER_ID = 'aaaaaaaaaaaaaaaaaaaaaaaa';
+
+  test("this server's notification routes need a login", async ({ browser }) => {
+    const context = await browser.newContext({ storageState: undefined });
+    const r = context.request;
+    expect((await r.get('/api/v1/user/notifications')).status()).toBe(401);
+    expect((await r.put('/api/v1/user/notifications/n1/read')).status()).toBe(401);
+    expect((await r.delete('/api/v1/user/notifications/n1')).status()).toBe(401);
+    expect((await r.post('/api/v1/users/notifications', { data: { sentToID: TEST_USER_ID, type: 'join_request' } })).status()).toBe(401);
+    await context.close();
+  });
+
+  test('the logged-in list reaches the API on behalf of the session user', async ({ page }) => {
+    // The test stack has no gateway secret, so the API cannot trust the user
+    // this server names and refuses; in production the secret is set and the
+    // list comes back. A 401 from the API (not a 404) shows the route is wired.
+    const res = await page.request.get('/api/v1/user/notifications?limit=1&page=1');
+    expect(res.status()).toBe(401);
+    expect(JSON.stringify(await res.json())).toContain('authentication required');
+  });
+
+  test('the API serves no notifications to a caller it cannot identify', async ({ playwright }) => {
+    const api = await playwright.request.newContext({ baseURL: API_URL, extraHTTPHeaders: { 'User-Agent': 'okhttp/4.9.0' } });
+    const list = await api.get(`/api/v2/users/${TEST_USER_ID}/notifications?limit=1&page=1`);
+    expect(list.status()).toBe(401);
+    const listV1 = await api.get(`/api/v1/users/${TEST_USER_ID}/notifications`);
+    expect(listV1.status()).toBe(401);
+    const read = await api.put(`/api/v1/user/${TEST_USER_ID}/notifications/n1/read`);
+    expect(read.status()).toBe(401);
+    const del = await api.delete(`/api/v1/user/${TEST_USER_ID}/notifications/n1`);
+    expect(del.status()).toBe(401);
+    const send = await api.post('/api/v1/users/notifications', {
+      data: { sentFromID: TEST_USER_ID, sentToID: TEST_USER_ID, type: 'join_request' },
+    });
+    expect(send.status()).toBe(401);
+    await api.dispose();
   });
 });

@@ -17,7 +17,8 @@ function fetchNotifications(page, append = false) {
   ).hide();
 
   $.ajax({
-    url: `${API_URL}/api/v2/users/${userId}/notifications?limit=${notificationsPerPage}&page=${page}`,
+    // Same-origin: this server adds who is asking (see app/notifications-proxy.js).
+    url: `/api/v1/user/notifications?limit=${notificationsPerPage}&page=${page}`,
     method: "GET",
     success: function (data) {
       if (!data.notifications || !Array.isArray(data.notifications)) {
@@ -299,7 +300,7 @@ function updateNotificationCount(unseenCount) {
 function fetchNotificationCount() {
   const userId = dbUser._id;
   $.ajax({
-    url: `${API_URL}/api/v2/users/${userId}/notifications?limit=1&page=1`,
+    url: `/api/v1/user/notifications?limit=1&page=1`,
     method: "GET",
     success: function (data) {
       updateNotificationCount(data.unseenCount || 0);
@@ -368,7 +369,7 @@ function handleNotificationAction(notificationId, action) {
     // anyone any message at all.
     requests.push(
       $.ajax({
-        url: `${API_URL}/api/v1/users/notifications`,
+        url: `/api/v1/users/notifications`,
         method: "POST",
         contentType: "application/json",
         data: JSON.stringify({
@@ -384,7 +385,7 @@ function handleNotificationAction(notificationId, action) {
 
   requests.push(
     $.ajax({
-      url: `${API_URL}/api/v1/user/${userId}/notifications/${notificationId}`,
+      url: `/api/v1/user/notifications/${encodeURIComponent(notificationId)}`,
       method: "DELETE",
     })
   );
@@ -510,7 +511,7 @@ function markNotificationAsRead() {
   closeNotificationContextMenu();
 
   $.ajax({
-    url: `${API_URL}/api/v1/user/${userId}/notifications/${selectedNotificationId}/read`,
+    url: `/api/v1/user/notifications/${encodeURIComponent(selectedNotificationId)}/read`,
     method: "PUT",
     contentType: "application/json",
     data: JSON.stringify({ seen: true }),
@@ -544,7 +545,7 @@ function deleteNotification() {
   renderNotifications();
 
   $.ajax({
-    url: `${API_URL}/api/v1/user/${userId}/notifications/${selectedNotificationId}`,
+    url: `/api/v1/user/notifications/${encodeURIComponent(selectedNotificationId)}`,
     method: "DELETE",
     success: function () {
       fetchNotifications(1); // Refresh unseenCount
@@ -563,7 +564,7 @@ function handlePromotionReview(communityId, departmentId, notificationId) {
   // Mark notification as read
   const userId = dbUser._id;
   $.ajax({
-    url: `${API_URL}/api/v1/user/${userId}/notifications/${notificationId}/read`,
+    url: `/api/v1/user/notifications/${encodeURIComponent(notificationId)}/read`,
     method: "PUT",
     contentType: "application/json",
     data: JSON.stringify({ seen: true }),

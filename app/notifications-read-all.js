@@ -25,7 +25,7 @@ async function unreadNotificationIds(http, apiUrl, userId) {
   const ids = [];
   for (let page = 1; page <= MAX_PAGES; page++) {
     const { data } = await http.get(
-      `${apiUrl}/api/v2/users/${userId}/notifications?limit=${PAGE_LIMIT}&page=${page}`
+      `${apiUrl}/api/v2/users/${userId}/notifications?limit=${PAGE_LIMIT}&page=${page}&userId=${userId}`
     );
     const items = (data && Array.isArray(data.notifications)) ? data.notifications : [];
     for (const n of items) {
@@ -57,7 +57,7 @@ async function markAllNotificationsRead(http, apiUrl, userId) {
   const ids = await unreadNotificationIds(http, apiUrl, id);
   for (const nid of ids) {
     await http.put(
-      `${apiUrl}/api/v1/user/${id}/notifications/${encodeURIComponent(nid)}/read`,
+      `${apiUrl}/api/v1/user/${id}/notifications/${encodeURIComponent(nid)}/read?userId=${id}`,
       { seen: true }
     );
   }
