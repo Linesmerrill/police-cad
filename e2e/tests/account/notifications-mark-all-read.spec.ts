@@ -182,3 +182,70 @@ test.describe('Mark all read: website route', { tag: '@auth' }, () => {
     expect(JSON.stringify(await res.json())).toContain('authentication required');
   });
 });
+
+// "Load More" on both panels. The v2 list is 1-based and treats page 0 as
+// page 1; the panels used to start at 0, so the first Load More fetched the
+// first page again and users had to press it twice.
+test.describe('Notification panels: Load More', { tag: '@auth' }, () => {
+  const TOTAL = 150;
+
+  /** Serves TOTAL notifications in pages of `limit`; records the list pages asked for. */
+  async function stubPagedList(page: Page) {
+    const pages: number[] = [];
+    await page.route('**/api/v2/users/*/notifications*', (route: Route) => {
+      const url = new URL(route.request().url());
+      const limit = Number(url.searchParams.get('limit'));
+      const requested = Number(url.searchParams.get('page'));
+      // The badge count asks for one item; only the list's own pages matter here.
+      if (limit > 1) pages.push(requested);
+      const p = Math.max(1, requested);
+      const start = (p - 1) * limit;
+      const items = Array.from({ length: Math.max(0, Math.min(limit, TOTAL - start)) }, (_, i) => {
+        const n = start + i;
+        return {
+          notificationId: `e2e-p${n}`,
+          seen: true,
+          type: 'notification',
+          message: 'E2E notice',
+          data2: `#${n}`,
+          senderUsername: 'testuser',
+          timeAgo: 'Just now',
+          createdAt: new Date(Date.UTC(2026, 11, 4, 12, 0, 0) - n * 1000).toISOString(),
+        };
+      });
+      return route.fulfill({
+        contentType: 'application/json',
+        body: JSON.stringify({ notifications: items, total: TOTAL, unseenCount: 0, page: p, limit }),
+      });
+    });
+    return pages;
+  }
+
+  test('command dashboard: Load More asks for page 2, not page 1 again', async ({ page }) => {
+    const pages = await stubPagedList(page);
+    await page.goto('/command-dashboard');
+    await page.waitForFunction(() => typeof (window as unknown as { ddOpenNotifications?: unknown }).ddOpenNotifications === 'function');
+    await page.evaluate(() => (window as unknown as { ddOpenNotifications: () => void }).ddOpenNotifications());
+
+    await expect(page.locator('#dd-notif-list .dd-notif-item')).toHaveCount(100);
+    await page.locator('#dd-notif-load-more-btn').click();
+
+    // One press shows everything: the second page arrives, nothing repeats.
+    await expect(page.locator('#dd-notif-list .dd-notif-item')).toHaveCount(TOTAL);
+    expect(pages).toEqual([1, 2]);
+    await expect(page.locator('#dd-notif-load-more')).toBeHidden();
+  });
+
+  test('classic modal: Load More asks for page 2, not page 1 again', async ({ page }) => {
+    const pages = await stubPagedList(page);
+    await page.goto('/communities');
+    await page.locator('#notificationBtn').click();
+
+    await expect(page.locator('#notification-list .notification-item')).toHaveCount(100);
+    await page.locator('#notification-load-more button').click();
+
+    await expect(page.locator('#notification-list .notification-item')).toHaveCount(TOTAL);
+    expect(pages).toEqual([1, 2]);
+    await expect(page.locator('#notification-load-more')).toBeHidden();
+  });
+});

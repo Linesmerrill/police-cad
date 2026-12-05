@@ -18,7 +18,9 @@
   var isObjectId = function (s) { return /^[a-fA-F0-9]{24}$/.test(s); };
 
   var PAGE_SIZE = 100;
-  var notifPage = 0;
+  // The v2 list is 1-based and treats page 0 as page 1, so paging from 0 made
+  // "Load More" fetch the first page again. Paging starts at 1.
+  var notifPage = 1;
   var notifTotal = 0;
   var allNotifications = [];
   var notificationLoading = {};
@@ -437,13 +439,13 @@
   function openPanel() {
     ensureDOM();
     panelOpen = true;
-    notifPage = 0;
+    notifPage = 1;
     allNotifications = [];
     $('#dd-notif-list').empty();
     $('#dd-notif-backdrop').addClass('dd-notif-open');
     $('#dd-notif-panel').addClass('dd-notif-open');
     document.body.style.overflow = 'hidden';
-    fetchNotifications(0, false);
+    fetchNotifications(1, false);
   }
 
   function closePanel() {
@@ -459,6 +461,7 @@
      ─────────────────────────────────────────── */
 
   function fetchNotifications(page, append) {
+    page = Math.max(1, Number(page) || 1);
     var c = cfg();
     if (!c.userId || !c.API_URL) return;
 
@@ -693,7 +696,7 @@
           }
         }
         renderNotifications();
-        fetchNotifications(0, false);
+        fetchNotifications(1, false);
       },
       error: function (xhr) {
         console.error('DD Notifications: mark read error', xhr.responseText);
@@ -766,7 +769,7 @@
       url: c.API_URL + '/api/v1/user/' + c.userId + '/notifications/' + nid,
       method: 'DELETE',
       success: function () {
-        fetchNotifications(0, false);
+        fetchNotifications(1, false);
       },
       error: function (xhr) {
         console.error('DD Notifications: delete error', xhr.responseText);
@@ -865,7 +868,7 @@
       .then(function () {
         delete notificationLoading[nid];
         renderNotifications();
-        fetchNotifications(0, false);
+        fetchNotifications(1, false);
       })
       .catch(function (err) {
         console.error('DD Notifications: action error', err);
@@ -922,7 +925,7 @@
     if (!c.userId || !c.API_URL) return;
 
     $.ajax({
-      url: c.API_URL + '/api/v2/users/' + c.userId + '/notifications?limit=1&page=0',
+      url: c.API_URL + '/api/v2/users/' + c.userId + '/notifications?limit=1&page=1',
       method: 'GET',
       success: function (data) {
         updateBadge(data.unseenCount || 0);

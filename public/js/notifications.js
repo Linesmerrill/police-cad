@@ -1,10 +1,15 @@
-let notificationPage = 0;
+// The v2 list is 1-based, and the API treats page 0 as page 1. Paging used to
+// start at 0, so "Load More" asked for page 1 and got the first page again:
+// users had to press it twice to see anything new.
+let notificationPage = 1;
 const notificationsPerPage = 100;
 let allNotifications = [];
 let selectedNotificationId = null;
 // const API_URL = "https://police-cad-app-api-bc6d659b60b3.herokuapp.com";
 
 function fetchNotifications(page, append = false) {
+  // Callers across the classic pages still pass 0 for "the first page".
+  page = Math.max(1, Number(page) || 1);
   const userId = dbUser._id;
   $("#notification-loading").show();
   $(
@@ -294,7 +299,7 @@ function updateNotificationCount(unseenCount) {
 function fetchNotificationCount() {
   const userId = dbUser._id;
   $.ajax({
-    url: `${API_URL}/api/v2/users/${userId}/notifications?limit=1&page=0`,
+    url: `${API_URL}/api/v2/users/${userId}/notifications?limit=1&page=1`,
     method: "GET",
     success: function (data) {
       updateNotificationCount(data.unseenCount || 0);
@@ -388,7 +393,7 @@ function handleNotificationAction(notificationId, action) {
     .then(() => {
       delete notificationLoading[notificationId];
       renderNotifications();
-      fetchNotifications(0); // Refresh to update unseenCount
+      fetchNotifications(1); // Refresh to update unseenCount
     })
     .catch((err) => {
       console.error("Error handling notification action:", err);
@@ -514,7 +519,7 @@ function markNotificationAsRead() {
         n.notificationId === selectedNotificationId ? { ...n, seen: true } : n
       );
       renderNotifications();
-      fetchNotifications(0); // Refresh unseenCount
+      fetchNotifications(1); // Refresh unseenCount
     },
     error: function (xhr) {
       console.error("Error marking notification as read:", xhr.responseText);
@@ -542,7 +547,7 @@ function deleteNotification() {
     url: `${API_URL}/api/v1/user/${userId}/notifications/${selectedNotificationId}`,
     method: "DELETE",
     success: function () {
-      fetchNotifications(0); // Refresh unseenCount
+      fetchNotifications(1); // Refresh unseenCount
     },
     error: function (xhr) {
       console.error("Error deleting notification:", xhr.responseText);
@@ -639,7 +644,7 @@ function showToastNotification(notification) {
     timeAgo: "Just now",
   });
   renderNotifications();
-  fetchNotifications(0); // Update unseenCount
+  fetchNotifications(1); // Update unseenCount
 }
 
 // WebSocket setup for live notifications
