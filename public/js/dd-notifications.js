@@ -30,6 +30,9 @@
   var wsBaseDelay = 1000;
   var wsPingInterval = null;
   var stylesInjected = false;
+  // The API's unseenCount covers the whole list, not just the loaded page.
+  var lastUnseenCount = 0;
+  var MARK_ALL_READ_ERROR = "Couldn't mark notifications read. Try again.";
 
   /* ───────────────────────────────────────────
      Style Injection
@@ -233,6 +236,24 @@
       '}',
       '#dd-notif-error { color: var(--dd-red, #ef4444); }',
 
+      '#dd-notif-mark-all-bar {',
+      '  display: none; justify-content: flex-end;',
+      '  padding: 12px 24px 4px;',
+      '}',
+      '#dd-notif-mark-all-bar.dd-notif-mark-all-show { display: flex; }',
+      '#dd-notif-mark-all {',
+      '  display: inline-flex; align-items: center; gap: 6px;',
+      '  padding: 6px 14px;',
+      '  background: rgba(255,255,255,0.04);',
+      '  border: 1px solid rgba(255,255,255,0.06);',
+      '  border-radius: 8px;',
+      '  color: var(--dd-text, #e2e8f0);',
+      '  font-size: 13px; font-weight: 500; font-family: "Outfit", sans-serif;',
+      '  cursor: pointer; transition: all 0.15s;',
+      '}',
+      '#dd-notif-mark-all:hover { background: rgba(255,255,255,0.08); }',
+      '#dd-notif-mark-all:disabled { opacity: 0.6; cursor: default; }',
+
       '#dd-notif-load-more {',
       '  display: none; padding: 16px 24px; text-align: center;',
       '}',
@@ -330,6 +351,11 @@
         '    </button>',
         '  </div>',
         '  <div id="dd-notif-body">',
+        '    <div id="dd-notif-mark-all-bar">',
+        '      <button id="dd-notif-mark-all" type="button">',
+        '        <i class="fas fa-check"></i> Mark all read',
+        '      </button>',
+        '    </div>',
         '    <div id="dd-notif-loading" style="display:none;">',
         '      <i class="fas fa-spinner fa-spin"></i>',
         '      <span>Loading notifications...</span>',
@@ -375,6 +401,7 @@
     $('#dd-notif-backdrop').off('click.ddnotif').on('click.ddnotif', closePanel);
     $('#dd-notif-close-btn').off('click.ddnotif').on('click.ddnotif', closePanel);
     $('#dd-notif-load-more-btn').off('click.ddnotif').on('click.ddnotif', loadMore);
+    $('#dd-notif-mark-all').off('click.ddnotif').on('click.ddnotif', markAllAsRead);
     $('#dd-notif-ctx-read').off('click.ddnotif').on('click.ddnotif', markAsRead);
     $('#dd-notif-ctx-delete').off('click.ddnotif').on('click.ddnotif', deleteNotification);
 
@@ -676,6 +703,45 @@
   }
 
   /* ───────────────────────────────────────────
+     Mark All as Read
+     ─────────────────────────────────────────── */
+
+  function updateMarkAllButton() {
+    var anyUnread = lastUnseenCount > 0;
+    for (var i = 0; !anyUnread && i < allNotifications.length; i++) {
+      if (!allNotifications[i].seen) anyUnread = true;
+    }
+    $('#dd-notif-mark-all-bar').toggleClass('dd-notif-mark-all-show', anyUnread);
+  }
+
+  function markAllAsRead() {
+    var $btn = $('#dd-notif-mark-all');
+    if ($btn.prop('disabled')) return;
+    $btn.prop('disabled', true);
+
+    // Same-origin: this server adds the user from the session and the gateway
+    // secret, which the API needs before it will clear anyone's notifications.
+    $.ajax({
+      url: '/api/v1/user/notifications/read-all',
+      method: 'PUT',
+      success: function () {
+        for (var i = 0; i < allNotifications.length; i++) {
+          allNotifications[i].seen = true;
+        }
+        renderNotifications();
+        updateBadge(0);
+      },
+      error: function (xhr) {
+        console.error('DD Notifications: mark all read error', xhr.responseText);
+        toast(MARK_ALL_READ_ERROR, 'error');
+      },
+      complete: function () {
+        $btn.prop('disabled', false);
+      }
+    });
+  }
+
+  /* ───────────────────────────────────────────
      Delete Notification
      ─────────────────────────────────────────── */
 
@@ -829,6 +895,8 @@
      ─────────────────────────────────────────── */
 
   function updateBadge(count) {
+    lastUnseenCount = count;
+    updateMarkAllButton();
     var display = count > 99 ? '99+' : String(count);
 
     // Update the header badge inside the panel

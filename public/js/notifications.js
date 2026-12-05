@@ -197,7 +197,76 @@ function renderNotifications() {
   });
 }
 
+// The API's unseenCount covers the whole list, not just the loaded page, so
+// it decides whether "Mark all read" shows.
+let lastUnseenCount = 0;
+
+const MARK_ALL_READ_ERROR = "Couldn't mark notifications read. Try again.";
+
+// The button sits above the list. Every page that loads this script has a
+// #notification-list (views/partials/notificationModal.ejs and the copy in
+// civ-dashboard.ejs), so it is added here once rather than in each markup.
+function ensureMarkAllButton() {
+  if (document.getElementById("notification-mark-all")) return;
+  const list = document.getElementById("notification-list");
+  if (!list) return;
+  const bar = document.createElement("div");
+  bar.id = "notification-mark-all-bar";
+  bar.style.cssText =
+    "display:none; justify-content:flex-end; padding:0.6rem 1.25rem 0 1.25rem; flex-shrink:0;";
+  bar.innerHTML =
+    '<button id="notification-mark-all" type="button" onclick="markAllNotificationsRead()" style="' +
+    "background: rgba(59, 130, 246, 0.1); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.2);" +
+    "border-radius: 8px; padding: 6px 14px; font-size: 13px; font-weight: 500; cursor: pointer;" +
+    '"><i class="fa fa-check" style="margin-right: 6px;"></i>Mark all read</button>';
+  list.parentNode.insertBefore(bar, list);
+}
+
+function updateMarkAllButton() {
+  ensureMarkAllButton();
+  const anyUnread =
+    lastUnseenCount > 0 || allNotifications.some((n) => !n.seen);
+  $("#notification-mark-all-bar").css("display", anyUnread ? "flex" : "none");
+}
+
+function showNotificationError(message) {
+  if (typeof window.ddToast === "function") {
+    window.ddToast(message, "error");
+    return;
+  }
+  $("#notification-error-message").text(message);
+  $("#notification-error").show();
+}
+
+function markAllNotificationsRead() {
+  const $btn = $("#notification-mark-all");
+  if ($btn.prop("disabled")) return;
+  $btn.prop("disabled", true).css("opacity", "0.6");
+
+  // Same-origin: this server adds the user from the session and the gateway
+  // secret, which the API needs before it will clear anyone's notifications.
+  $.ajax({
+    url: "/api/v1/user/notifications/read-all",
+    method: "PUT",
+    success: function () {
+      allNotifications = allNotifications.map((n) => ({ ...n, seen: true }));
+      renderNotifications();
+      updateNotificationCount(0);
+    },
+    error: function (xhr) {
+      console.error("Error marking all notifications read:", xhr.responseText);
+      showNotificationError(MARK_ALL_READ_ERROR);
+    },
+    complete: function () {
+      $btn.prop("disabled", false).css("opacity", "");
+    },
+  });
+}
+
 function updateNotificationCount(unseenCount) {
+  lastUnseenCount = unseenCount;
+  updateMarkAllButton();
+
   // Update both the modal badge and sidebar badge
   const $modalBadge = $("#notificationBadge");
   const $sidebarBadge = $("#notification-count");
