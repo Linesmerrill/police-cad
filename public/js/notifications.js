@@ -78,8 +78,16 @@ function renderNotifications() {
 
   allNotifications.forEach((notification) => {
     const isUnseen = !notification.seen;
-    const unseenStyle = isUnseen ? "background: rgba(59, 130, 246, 0.06);" : "";
-    const unseenDot = isUnseen ? '<div style="width: 8px; height: 8px; border-radius: 50%; background: #3b82f6; flex-shrink: 0;"></div>' : '';
+    // Unread: a cyan bar on the left edge, a clear tint, full-strength text
+    // and a dot; read rows keep the plain background and dimmer text. The old
+    // 6% tint was invisible on this background. Same treatment as the
+    // command dashboard panel and the mobile app.
+    const unseenStyle = isUnseen ? "background: rgba(56, 189, 248, 0.12); box-shadow: inset 3px 0 0 #38BDF8;" : "";
+    const unseenDot = isUnseen ? '<div class="notification-unread-dot" style="width: 8px; height: 8px; border-radius: 50%; background: #38BDF8; flex-shrink: 0;"></div>' : '';
+    const messageColor = isUnseen ? "#f1f5f9" : "#94a3b8";
+    const unreadSr = isUnseen
+      ? '<span style="position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0;">, Unread</span>'
+      : "";
 
     let actionButtons = "";
     if (
@@ -178,7 +186,7 @@ function renderNotifications() {
                 style="width: 44px; height: 44px; border-radius: 12px; border: 1px solid rgba(255, 255, 255, 0.08); object-fit: cover;">
             </div>
             <div style="flex: 1; min-width: 0;">
-              <p style="margin: 0; color: #e2e8f0; font-size: 14px; line-height: 1.45; word-wrap: break-word;">${message}</p>
+              <p style="margin: 0; color: ${messageColor}; font-size: 14px; line-height: 1.45; word-wrap: break-word;">${message}${unreadSr}</p>
               <div style="display: flex; align-items: center; gap: 8px; margin-top: 6px;">
                 <span style="color: #64748b; font-size: 12px;">${notification.timeAgo}</span>
                 ${unseenDot}
