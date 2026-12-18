@@ -1993,17 +1993,34 @@
       // Entity picker — civilian / vehicle / firearm picker for
       // row-level binding. Independent modal from the source picker.
       // ============================================================
+      // The list is searched on the server (?q=) a page at a time, over the
+      // whole community. It used to fetch one capped page and filter it here,
+      // and read the rows from a key the API never sent, so the picker said
+      // the community had no civilians at all.
+      var ENTITY_PAGE_SIZE = 50;
+      function entityEndpoint(plural) {
+        return function (cid, q, page) {
+          return '/api/v2/community/' + encodeURIComponent(cid) + '/' + plural +
+            '?page=' + page + '&limit=' + ENTITY_PAGE_SIZE +
+            (q ? '&q=' + encodeURIComponent(q) : '');
+        };
+      }
       var ENTITY_META = {
-        civilian: { icon: 'fa-user',          noun: 'civilian', endpoint: function (cid) { return '/api/v2/community/' + encodeURIComponent(cid) + '/civilians?page=0&limit=200'; } },
-        vehicle:  { icon: 'fa-car',           noun: 'vehicle',  endpoint: function (cid) { return '/api/v2/community/' + encodeURIComponent(cid) + '/vehicles?page=0&limit=200'; } },
-        firearm:  { icon: 'fa-gun',           noun: 'firearm',  endpoint: function (cid) { return '/api/v2/community/' + encodeURIComponent(cid) + '/firearms?page=0&limit=200'; } },
+        civilian: { icon: 'fa-user', noun: 'civilian', key: 'civilians', endpoint: entityEndpoint('civilians') },
+        vehicle:  { icon: 'fa-car',  noun: 'vehicle',  key: 'vehicles',  endpoint: entityEndpoint('vehicles') },
+        firearm:  { icon: 'fa-gun',  noun: 'firearm',  key: 'firearms',  endpoint: entityEndpoint('firearms') },
       };
+      function newEntityCache() {
+        // all: the rows the server returned for q, page by page. total: how
+        // many match q. communityTotal: how many the community has.
+        return { all: [], q: '', page: 0, total: 0, communityTotal: 0, hasMore: false,
+                 loaded: false, loading: false, failed: false, seq: 0 };
+      }
       var entityPicker = {
         backdrop: null, input: null, results: null, count: null, searchWrap: null, clearBtn: null,
         type: 'civilian',
-        cache: { civilian: { all: [], loaded: false, loading: false },
-                 vehicle:  { all: [], loaded: false, loading: false },
-                 firearm:  { all: [], loaded: false, loading: false } },
+        cache: { civilian: newEntityCache(), vehicle: newEntityCache(), firearm: newEntityCache() },
+        searchTimer: null,
         filtered: [], activeIdx: 0, query: '',
         // Where to apply the picked entity
         target: null, // { sectionId, rowIdx, type }
@@ -2018,15 +2035,48 @@
         entityPicker.clearBtn = document.getElementById('rp-entity-clear');
       }
 
-      function fetchEntityListOnce(type) {
+      // Loads page 1 for q, or (more) the next page for the current q. A
+      // response that arrives after a newer request was made is dropped.
+      function loadEntities(type, q, more) {
         var c = entityPicker.cache[type];
-        if (c.loaded || c.loading) return Promise.resolve(c.all);
+        var page = more ? c.page + 1 : 1;
+        var seq = ++c.seq;
         c.loading = true;
-        return fetch(apiUrl + ENTITY_META[type].endpoint(communityId), { headers: authHeaders() })
-          .then(function (r) { return r.ok ? r.json() : { data: [] }; })
-          .then(function (j) { c.all = (j && j.data) || []; c.loaded = true; return c.all; })
-          .catch(function () { return []; })
-          .finally(function () { c.loading = false; });
+        if (!more) { c.q = q; c.failed = false; }
+        return fetch(apiUrl + ENTITY_META[type].endpoint(communityId, c.q, page), { headers: authHeaders() })
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .then(function (j) {
+            if (seq !== c.seq) return;
+            if (!j) { c.failed = true; if (!more) c.all = []; return; }
+            var rows = j[ENTITY_META[type].key] || [];
+            var p = j.pagination || {};
+            c.all = more ? c.all.concat(rows) : rows;
+            c.total = typeof p.totalCount === 'number' ? p.totalCount : c.all.length;
+            if (!c.q) c.communityTotal = c.total;
+            c.page = page;
+            c.hasMore = !!p.hasNextPage;
+            c.loaded = true;
+          })
+          .catch(function () { if (seq === c.seq) { c.failed = true; if (!more) c.all = []; } })
+          .finally(function () { if (seq === c.seq) c.loading = false; });
+      }
+      function rerenderEntitiesFor(type) {
+        if (entityPicker.backdrop && entityPicker.backdrop.classList.contains('open') && entityPicker.type === type) {
+          renderEntityPicker();
+        }
+      }
+      function searchEntities(q) {
+        var type = entityPicker.type;
+        clearTimeout(entityPicker.searchTimer);
+        entityPicker.searchTimer = setTimeout(function () {
+          loadEntities(type, q.trim(), false).then(function () { rerenderEntitiesFor(type); });
+        }, 250);
+      }
+      function loadMoreEntities() {
+        var type = entityPicker.type;
+        var c = entityPicker.cache[type];
+        if (c.loading || !c.hasMore) return;
+        loadEntities(type, c.q, true).then(function () { rerenderEntitiesFor(type); });
       }
 
       function entityName(row, type) {
@@ -2072,27 +2122,10 @@
         return '';
       }
 
-      function scoreEntity(row, q, type) {
-        var name = entityName(row, type).toLowerCase();
-        var desc = entityDesc(row, type).toLowerCase();
-        var ni = name.indexOf(q);
-        if (ni !== -1) return 1000 - ni;
-        var di = desc.indexOf(q);
-        if (di !== -1) return 500 - di;
-        return -1;
-      }
 
+      // The server has already matched q; show its rows in its order.
       function filterEntities() {
-        var q = entityPicker.query.trim().toLowerCase();
-        var rows = (entityPicker.cache[entityPicker.type].all || []).slice();
-        if (!q) { entityPicker.filtered = rows; return; }
-        var scored = [];
-        rows.forEach(function (c) {
-          var s = scoreEntity(c, q, entityPicker.type);
-          if (s >= 0) scored.push({ c: c, s: s });
-        });
-        scored.sort(function (a, b) { return b.s - a.s; });
-        entityPicker.filtered = scored.map(function (x) { return x.c; });
+        entityPicker.filtered = (entityPicker.cache[entityPicker.type].all || []).slice();
       }
 
       function renderEntityPicker() {
@@ -2102,19 +2135,24 @@
         var noun = ENTITY_META[entityPicker.type].noun;
         var nounPlural = noun + 's';
 
-        if (c.loading && c.all.length === 0) {
+        if (c.failed && c.all.length === 0) {
+          entityPicker.results.innerHTML = '<div class="rp-cmd-empty"><div class="rp-cmd-empty-icon"><i class="fa-regular fa-circle-question"></i></div><div class="rp-cmd-empty-title">Failed to load</div></div>';
+          entityPicker.count.innerHTML = '';
+          return;
+        }
+        if ((c.loading || !c.loaded) && c.all.length === 0) {
           entityPicker.results.innerHTML = '<div class="rp-cmd-empty"><div class="rp-cmd-empty-icon"><i class="fa-solid fa-spinner fa-spin"></i></div><div class="rp-cmd-empty-title">Loading ' + escapeHTML(nounPlural) + '…</div></div>';
           entityPicker.count.innerHTML = '';
           return;
         }
-        if (c.all.length === 0) {
+        if (c.all.length === 0 && !c.q) {
           entityPicker.results.innerHTML = '<div class="rp-cmd-empty"><div class="rp-cmd-empty-icon"><i class="fa-regular fa-folder-open"></i></div><div class="rp-cmd-empty-title">No ' + escapeHTML(nounPlural) + '</div><div class="rp-cmd-empty-sub">Records in this community will show up here once any are created.</div></div>';
           entityPicker.count.innerHTML = '';
           return;
         }
         if (entityPicker.filtered.length === 0) {
           entityPicker.results.innerHTML = '<div class="rp-cmd-empty"><div class="rp-cmd-empty-icon"><i class="fa-regular fa-circle-question"></i></div><div class="rp-cmd-empty-title">No ' + escapeHTML(nounPlural) + ' match "' + escapeHTML(q) + '"</div></div>';
-          entityPicker.count.innerHTML = '<strong>0</strong> of ' + c.all.length + ' ' + escapeHTML(nounPlural);
+          entityPicker.count.innerHTML = '<strong>0</strong> of ' + c.communityTotal + ' ' + escapeHTML(nounPlural);
           return;
         }
         if (entityPicker.activeIdx >= entityPicker.filtered.length) entityPicker.activeIdx = 0;
@@ -2129,7 +2167,7 @@
             '<div class="rp-cmd-meta"><span class="rp-cmd-meta-enter">↵</span></div>' +
           '</a>';
         }).join('');
-        entityPicker.count.innerHTML = '<strong>' + entityPicker.filtered.length + '</strong> of ' + c.all.length + ' ' + escapeHTML(nounPlural);
+        entityPicker.count.innerHTML = '<strong>' + entityPicker.filtered.length + '</strong> of ' + c.total + ' ' + escapeHTML(nounPlural);
         Array.from(entityPicker.results.querySelectorAll('.rp-cmd-row')).forEach(function (row) {
           row.addEventListener('click', function (e) {
             e.preventDefault();
@@ -2156,12 +2194,16 @@
         entityPicker.input.placeholder = 'Search ' + ENTITY_META[target.type].noun + 's…';
         entityPicker.activeIdx = 0;
         entityPicker.searchWrap.classList.remove('has-value');
+        var opened = entityPicker.cache[target.type];
+        // Opening always starts from the unsearched list; refetch when the last
+        // load was a search, failed, or never happened.
+        if (!opened.loaded || opened.q || opened.failed) {
+          clearTimeout(entityPicker.searchTimer);
+          loadEntities(target.type, '', false).then(function () { rerenderEntitiesFor(target.type); });
+        }
         renderEntityPicker();
         entityPicker.backdrop.classList.add('open');
         setTimeout(function () { entityPicker.input.focus(); }, 30);
-        if (!entityPicker.cache[target.type].loaded) {
-          fetchEntityListOnce(target.type).then(function () { renderEntityPicker(); });
-        }
       }
       function closeEntityPicker() {
         if (!entityPicker.backdrop) return;
@@ -3615,7 +3657,12 @@
         entityPicker.query = e.target.value;
         entityPicker.activeIdx = 0;
         entityPicker.searchWrap.classList.toggle('has-value', entityPicker.query.length > 0);
-        renderEntityPicker();
+        searchEntities(entityPicker.query);
+      });
+      // More results as the list scrolls to its end.
+      entityPicker.results.addEventListener('scroll', function () {
+        var el = entityPicker.results;
+        if (el.scrollTop + el.clientHeight >= el.scrollHeight - 80) loadMoreEntities();
       });
       entityPicker.input.addEventListener('focus', function () { entityPicker.searchWrap.classList.add('focused'); });
       entityPicker.input.addEventListener('blur', function () { entityPicker.searchWrap.classList.remove('focused'); });
@@ -3624,7 +3671,7 @@
         entityPicker.query = '';
         entityPicker.activeIdx = 0;
         entityPicker.searchWrap.classList.remove('has-value');
-        renderEntityPicker();
+        searchEntities('');
         entityPicker.input.focus();
       });
       document.addEventListener('keydown', function (e) {
